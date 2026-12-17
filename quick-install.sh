@@ -41,7 +41,11 @@ PATCH8_SHA256="0e12b0cc45b9716fabd9b48305cf93329044dc977684d358a1e4b8fbf7356219"
 DL="$HOME/Downloads"
 APP_NAME="Grand Theft Auto IV"
 VOLNAME="$APP_NAME"
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]:-quick-install.sh}")" 2>/dev/null && pwd || echo "")"
+if [ -n "${BASH_SOURCE[0]:-}" ]; then
+	SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" 2>/dev/null && pwd || echo "")"
+else
+	SCRIPT_DIR=""
+fi
 
 STEAM_SRCS=(
 	"$HOME/Library/Application Support/Steam/steamapps/common/Grand Theft Auto IV/GTAIV"
@@ -192,6 +196,116 @@ run_task() {
 		printf '\r  %s✘%s %s failed\033[K\n' "$RED" "$RESET" "$label"
 	fi
 	return "$rc"
+}
+
+download_with_progress() {
+	local label=$1 url=$2 dest=$3 fail_msg=${4:-"download failed — check your connection"}
+	if [ "$FANCY" = yes ]; then
+		local total
+		total="$(curl -sIL "$url" 2>/dev/null \
+			| awk 'tolower($1)=="content-length:" {cl=$2} END {printf "%d", cl}' || echo 0)"
+		case "$total" in ''|*[!0-9]*) total=0 ;; esac
+		curl -fsSL --retry 3 -o "$dest" "$url" &
+		watch_bytes $! "$label" "$total" file_bytes "$dest" || die "$fail_msg"
+	else
+		echo "==> Downloading $label..."
+		curl -fL --retry 3 --progress-bar -o "$dest" "$url" || die "$fail_msg"
+	fi
+}
+
+find_episode_dir() {
+	local src=$1 ep=$2 d
+	for d in \
+		"$src/$ep" \
+		"$src/../$ep" \
+		"$src/../../depot_12212/$ep" \
+		"$src/../depot_12212/$ep"; do
+		if [ -d "$d" ]; then
+			echo "$d"
+			return 0
+		fi
+	done
+	return 1
+}
+
+# Print "1.2.0.<rev>" and return 0 when a 32-bit PE binary's VS_FIXEDFILEINFO
+# matches GTA IV Complete Edition (1.2.0.*), mirroring Liberty Pro Max Builder.
+pe_ce_version() {
+	local exe=$1
+	command -v python3 >/dev/null 2>&1 || return 1
+	python3 - "$exe" << 'EOF'
+import struct, sys
+
+def pe_file_version(path):
+    with open(path, 'rb') as f:
+        b = f.read(64 * 1024 * 1024 + 1)
+    if len(b) > 64 * 1024 * 1024 or len(b) < 0x40 or b[:2] != b'MZ':
+        return None
+    pe = struct.unpack_from('<I', b, 0x3c)[0]
+    if pe < 64 or pe + 24 > len(b) or b[pe:pe+4] != b'PE\0\0':
+        return None
+    machine, nsec = struct.unpack_from('<HH', b, pe + 4)
+    opt_sz = struct.unpack_from('<H', b, pe + 20)[0]
+    if machine != 0x014c or not (1 <= nsec <= 96) or opt_sz < 120:
+        return None
+    opt = pe + 24
+    secs = opt + opt_sz
+    if secs + nsec * 40 > len(b) or struct.unpack_from('<H', b, opt)[0] != 0x010b:
+        return None
+    if struct.unpack_from('<I', b, opt + 92)[0] < 3:
+        return None
+    r_rva, r_sz = struct.unpack_from('<II', b, opt + 112)
+    if r_rva == 0 or r_sz < 16:
+        return None
+    res = None
+    for i in range(nsec):
+        s = secs + i * 40
+        raw_va = struct.unpack_from('<I', b, s + 12)[0]
+        raw_sz, raw_off = struct.unpack_from('<II', b, s + 16)
+        if raw_off > 0 and r_rva >= raw_va:
+            rel = r_rva - raw_va
+            if rel + r_sz <= raw_sz and raw_off + rel + r_sz <= len(b):
+                res = b[raw_off + rel:raw_off + rel + r_sz]
+                break
+    if not res:
+        return None
+    def entries(off):
+        if off + 16 > len(res): return []
+        named, num = struct.unpack_from('<HH', res, off + 12)
+        end = off + 16 + (named + num) * 8
+        if end > len(res): return []
+        return [struct.unpack_from('<II', res, off + 16 + j * 8) for j in range(named + num)]
+    def subdir(off, target_id):
+        for nid, tgt in entries(off):
+            if nid == target_id and tgt >= 0x80000000:
+                return tgt - 0x80000000
+        return None
+    t = subdir(0, 16)
+    n = subdir(t, 1) if t is not None else None
+    if n is None:
+        return None
+    key = 'VS_VERSION_INFO\0'.encode('utf-16-le')
+    fixed_off = (6 + len(key) + 3) & ~3
+    for _, leaf in entries(n):
+        if leaf > len(res) - 16: continue
+        d_rva, d_sz = struct.unpack_from('<II', res, leaf)
+        if d_rva < r_rva: continue
+        off = d_rva - r_rva
+        if off + d_sz > len(res) or d_sz < fixed_off + 52: continue
+        length, val_len, typ = struct.unpack_from('<HHH', res, off)
+        if length > d_sz or length < fixed_off + 52 or val_len != 52 or typ != 0: continue
+        if res[off+6:off+6+len(key)] != key: continue
+        sig, _, hi, lo = struct.unpack_from('<IIII', res, off + fixed_off)
+        if sig == 0xfeef04bd:
+            return (hi >> 16, hi & 0xffff, lo >> 16, lo & 0xffff)
+    return None
+
+ver = pe_file_version(sys.argv[1])
+if ver and ver[:3] == (1, 2, 0):
+    print('.'.join(str(x) for x in ver))
+    sys.exit(0)
+sys.exit(1)
+EOF
 }
 
 # ---------------------------------------------------------------------------
@@ -379,6 +493,15 @@ elif [ "$EXE_SHA" = "$LEGACY_1070_SHA256" ]; then
 		"To fix this:" \
 		"  • If you own GTA IV on Steam: Right-click GTA IV in Steam -> Properties -> Installed Files -> Verify integrity of game files." \
 		"  • If you have a retail/standalone copy: Update to v1.0.8.0 using Rockstar's official Title Update 8 (GTAIV_Patch_8.exe)."
+elif CE_VER="$(pe_ce_version "$ASSET_SRC/GTAIV.exe" 2>/dev/null)" && [ -n "$CE_VER" ]; then
+	if find_episode_dir "$ASSET_SRC" TLAD >/dev/null && find_episode_dir "$ASSET_SRC" TBoGT >/dev/null; then
+		printf '\n%s⚠ Notice:%s Complete Edition (v%s) detected\n' "$GOLD" "$RESET" "$CE_VER"
+		printf '  %sExtracting clean v1.0.8.0 exe from Rockstar Title Update 8 in step 3...%s\n' "$CYAN" "$RESET"
+		NEED_PATCH8_EXE=yes
+	else
+		die "Complete Edition (v$CE_VER) is missing TLAD or TBoGT episode folders" \
+			"Point the installer to a Complete Edition folder containing pc/, common/, TLAD/, and TBoGT/."
+	fi
 else
 	die "unrecognized GTAIV.exe version (SHA-256: $EXE_SHA)" \
 		"macIV requires clean Rockstar v1.0.8.0, vanilla Steam Complete Edition (v1.2.0.x), or Rockstar Complete Edition (v1.2.0.x)." \
@@ -399,17 +522,7 @@ if [ -f "$SCRIPT_DIR/Liberty.Pro.Max.Builder.zip" ]; then
 fi
 
 if [ ! -f "$BUILDER_ZIP" ]; then
-	if [ "$FANCY" = yes ]; then
-		DL_TOTAL="$(curl -sIL "$BUILDER_URL" 2>/dev/null \
-			| awk 'tolower($1)=="content-length:" {cl=$2} END {printf "%d", cl}' || echo 0)"
-		case "$DL_TOTAL" in ''|*[!0-9]*) DL_TOTAL=0 ;; esac
-		curl -fsSL -o "$BUILDER_ZIP" "$BUILDER_URL" &
-		watch_bytes $! "Liberty.Pro.Max.Builder.zip" "$DL_TOTAL" file_bytes "$BUILDER_ZIP" \
-			|| die "download failed — check your connection"
-	else
-		echo "==> Downloading Liberty Pro Max Builder..."
-		curl -fL --progress-bar -o "$BUILDER_ZIP" "$BUILDER_URL"
-	fi
+	download_with_progress "Liberty.Pro.Max.Builder.zip" "$BUILDER_URL" "$BUILDER_ZIP"
 fi
 
 ACTUAL_ZIP_SHA="$(shasum -a 256 "$BUILDER_ZIP" | awk '{print $1}')"
@@ -442,10 +555,9 @@ if [ "$NEED_PATCH8_EXE" = yes ]; then
 		PATCH8_CACHED_SHA="$(shasum -a 256 "$PATCH8_INSTALLER" | awk '{print $1}')"
 	fi
 	if [ "$PATCH8_CACHED_SHA" != "$PATCH8_SHA256" ]; then
-		PATCH8_TMP="$PATCH8_INSTALLER.tmp.$$"
-		run_task "Downloading Rockstar Title Update 8 (Patch 8)" \
-			curl -fsSL --retry 3 -o "$PATCH8_TMP" "$PATCH8_URL" \
-			|| die "failed to download the Patch 8 installer from $PATCH8_URL"
+		PATCH8_TMP="$TMP/GTA_IV_EFIGS_PATCH_8.exe.tmp"
+		download_with_progress "GTA_IV_EFIGS_PATCH_8.exe" "$PATCH8_URL" "$PATCH8_TMP" \
+			"failed to download the Patch 8 installer from $PATCH8_URL"
 		[ "$(shasum -a 256 "$PATCH8_TMP" | awk '{print $1}')" = "$PATCH8_SHA256" ] \
 			|| die "Patch 8 installer SHA-256 mismatch (expected $PATCH8_SHA256)"
 		mv -f "$PATCH8_TMP" "$PATCH8_INSTALLER"
