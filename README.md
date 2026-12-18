@@ -154,6 +154,7 @@ macIV can load Windows `.asi`/`.dll` mods such as **Aru's C++ ScriptHook** and t
 **Limitations:**
 - Mods that patch the game's x86 code at run time can't work, because the game runs translated code. That covers FusionFix, ZolikaPatch and most hook-based fixes; macIV already includes over 100 of their fixes.
 - **KoreanPatch (`KoreanPatch.asi` / `Vanilla.zip`) is handled natively** — drop the patch files (`KoreanPatch.ini`, `KoreanPatch_web.dat`, `common/text/american.gxt`, `common/data/fonts_j.dat`, `pc/textures/fonts_j.wtd`) into your game folder or into `~/Library/Application Support/gtaiv/drive_c/mods/`. The installer automatically skips `dinput8.dll` and `KoreanPatch.asi`, and macIV renders Hangul typography, compact atlases, web pages, saves, and script menus natively.
+- **Native Japanese support** — automatically activates when your macOS system language is Japanese (or when launched with `GTAIV_LANG_ID=0x0411` / `GTAIV_JAPANESE=1`) and `common/text/japanese.gxt`, `pc/textures/fonts_j.wtd`, and `common/data/fonts_j.dat` are present (either in your Steam Complete Edition install or in `mods/`). Missing newer keys automatically fall back to `american.gxt`.
 - ScriptHook .NET and other .NET mods aren't supported.
 - Mods whose code is generated or unpacked at run time aren't supported either.
 

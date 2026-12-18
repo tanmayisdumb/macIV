@@ -731,22 +731,30 @@ with open(path, 'w') as f:
 EOF
 fi
 
-# Native KoreanPatch support (tools/lang/korean_patch.inc)
+# Native KoreanPatch & Japanese language support (tools/lang/)
 LANG_TOOLS="$TMP/lang_tools"
 mkdir -p "$LANG_TOOLS"
-for f in korean_patch.inc apply_korean_patch.py; do
+for f in korean_patch.inc apply_korean_patch.py apply_japanese.py; do
 	if [ -f "$SCRIPT_DIR/tools/lang/$f" ]; then
 		cp "$SCRIPT_DIR/tools/lang/$f" "$LANG_TOOLS/$f"
 	else
 		curl -fsSL "https://raw.githubusercontent.com/tanmayisdumb/macIV/main/tools/lang/$f" -o "$LANG_TOOLS/$f" 2>/dev/null || true
 	fi
 done
+if [ -f "$BUILDER_ZIP" ]; then
+	for f in language.h language.cpp update_folder.cpp; do
+		if [ -f "$BUILDER_APP/Contents/Resources/kit/src/$f" ]; then
+			unzip -p "$BUILDER_ZIP" "Liberty Pro Max Builder.app/Contents/Resources/kit/src/$f" > "$BUILDER_APP/Contents/Resources/kit/src/$f" 2>/dev/null || true
+		fi
+	done
+fi
 if [ -f "$LANG_TOOLS/korean_patch.inc" ] && [ -f "$LANG_TOOLS/apply_korean_patch.py" ]; then
-	if [ -f "$BUILDER_ZIP" ] && [ -f "$BUILDER_APP/Contents/Resources/kit/src/language.cpp" ]; then
-		unzip -p "$BUILDER_ZIP" "Liberty Pro Max Builder.app/Contents/Resources/kit/src/language.cpp" > "$BUILDER_APP/Contents/Resources/kit/src/language.cpp" 2>/dev/null || true
-	fi
 	python3 "$LANG_TOOLS/apply_korean_patch.py" --kit "$BUILDER_APP/Contents/Resources/kit" \
 		|| die "failed to configure KoreanPatch runtime hooks"
+fi
+if [ -f "$LANG_TOOLS/apply_japanese.py" ]; then
+	python3 "$LANG_TOOLS/apply_japanese.py" --kit "$BUILDER_APP/Contents/Resources/kit" \
+		|| die "failed to configure native Japanese language support"
 fi
 
 # ASI / DLL mods (tools/asi, README "ASI / DLL Mods"). There is no x86
@@ -852,7 +860,7 @@ else
 	fi
 fi
 
-PATCH_STAMP="$(cat "$KIT_DIR/manifest/gtaiv.manifest" "$KIT_DIR/src/language.cpp" "$KIT_DIR/src/community_fixes.cpp" "$KIT_DIR/src/korean_patch.inc" 2>/dev/null | shasum -a 256 | awk '{print $1}')"
+PATCH_STAMP="$(cat "$KIT_DIR/manifest/gtaiv.manifest" "$KIT_DIR/src/language.h" "$KIT_DIR/src/language.cpp" "$KIT_DIR/src/update_folder.cpp" "$KIT_DIR/src/community_fixes.cpp" "$KIT_DIR/src/korean_patch.inc" 2>/dev/null | shasum -a 256 | awk '{print $1}')"
 
 # ---------------------------------------------------------------------------
 # Step 4: Translating & compiling native game engine
