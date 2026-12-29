@@ -710,7 +710,7 @@ void hook_007D8C44(Ctx& c) { CmpFlags<1>(c, 0, 0); }
 EOF
 fi
 
-# Enable Complete Edition episodes (TLAD / TBoGT) by default when their folders exist
+# Enable Complete Edition episodes (TLAD / TBoGT) and macIV's default Anti-Aliasing (SMAA + MetalFX spatial)
 LAUNCHER_OPTS_H="$BUILDER_APP/Contents/Resources/kit/src/launcher_options.h"
 if [ -f "$BUILDER_ZIP" ] && [ -f "$LAUNCHER_OPTS_H" ]; then
 	unzip -p "$BUILDER_ZIP" "Liberty Pro Max Builder.app/Contents/Resources/kit/src/launcher_options.h" > "$LAUNCHER_OPTS_H" 2>/dev/null || true
@@ -726,6 +726,7 @@ c = c.replace(
     '{@"Episodes", "GTAIV_EPISODES", @"The episodes, when their folders are in the game\'s", true, true}'
 )
 c = c.replace('@"PlayerFullDamage", @"Episodes", @"PhoneCheats"', '@"PlayerFullDamage", @"PhoneCheats"')
+c = c.replace('kAntiAliasingKey : @3', 'kAntiAliasingKey : @4')
 with open(path, 'w') as f:
     f.write(c)
 EOF
@@ -860,7 +861,7 @@ else
 	fi
 fi
 
-PATCH_STAMP="$(cat "$KIT_DIR/manifest/gtaiv.manifest" "$KIT_DIR/src/language.h" "$KIT_DIR/src/language.cpp" "$KIT_DIR/src/update_folder.cpp" "$KIT_DIR/src/community_fixes.cpp" "$KIT_DIR/src/korean_patch.inc" 2>/dev/null | shasum -a 256 | awk '{print $1}')"
+PATCH_STAMP="$(cat "$KIT_DIR/manifest/gtaiv.manifest" "$KIT_DIR/src/launcher_options.h" "$KIT_DIR/src/language.h" "$KIT_DIR/src/language.cpp" "$KIT_DIR/src/update_folder.cpp" "$KIT_DIR/src/community_fixes.cpp" "$KIT_DIR/src/korean_patch.inc" 2>/dev/null | shasum -a 256 | awk '{print $1}')"
 
 # ---------------------------------------------------------------------------
 # Step 4: Translating & compiling native game engine

@@ -58,18 +58,21 @@ static void set_default_preferences(const char *folder_path, int has_episodes) {
         CFRelease(val);
     }
 
-    // Default Anti-Aliasing to SMAA + MetalFX spatial (index 4) if not already configured
+    // Default Anti-Aliasing to SMAA + MetalFX spatial (index 4) on initial setup
+    // only: once StoredChangesOnly is active, a missing key means the player
+    // picked the launcher's registered default and must not be overwritten.
+    CFPropertyListRef cur_sco = CFPreferencesCopyAppValue(CFSTR("StoredChangesOnly"), domain);
     CFPropertyListRef cur_aa = CFPreferencesCopyAppValue(CFSTR("AntiAliasing"), domain);
-    if (!cur_aa) {
+    if (!cur_aa && !cur_sco) {
         int default_aa = 4;
         CFNumberRef aa_num = CFNumberCreate(kCFAllocatorDefault, kCFNumberIntType, &default_aa);
         if (aa_num) {
             CFPreferencesSetAppValue(CFSTR("AntiAliasing"), aa_num, domain);
             CFRelease(aa_num);
         }
-    } else {
-        CFRelease(cur_aa);
     }
+    if (cur_aa) CFRelease(cur_aa);
+    if (cur_sco) CFRelease(cur_sco);
 
     // Enable Complete Edition DLC episodes (TLAD / TBoGT) automatically if present and not explicitly overridden
     if (has_episodes) {
@@ -271,14 +274,26 @@ int main(int argc, char *argv[]) {
     snprintf(gtaiv_exe, sizeof(gtaiv_exe), "%s/GTAIV.exe", gamedata_path);
     int has_baked_data = file_exists(gtaiv_exe);
 
+    int has_no_launcher = 0;
+    for (int i = 1; i < argc; i++) {
+        if (strcmp(argv[i], "--no-launcher") == 0) {
+            has_no_launcher = 1;
+            break;
+        }
+    }
+
     if (has_baked_data) {
         int has_episodes = has_episodes_in_dir(gamedata_path);
         setenv("GTAIV_GAME_DIR", gamedata_path, 1);
-        setenv("RECOMP_UPSCALER", "metalfx-spatial", 0);
-        if (has_episodes) {
-            setenv("GTAIV_EPISODES", "1", 0);
+        // The launcher (--no-launcher child) has already applied and saved the
+        // player's choices (including Anti-Aliasing: Off); don't clobber them.
+        if (!has_no_launcher) {
+            setenv("RECOMP_UPSCALER", "metalfx-spatial", 0);
+            if (has_episodes) {
+                setenv("GTAIV_EPISODES", "1", 0);
+            }
+            set_default_preferences(gamedata_path, has_episodes);
         }
-        set_default_preferences(gamedata_path, has_episodes);
 
         // Ensure commandline.txt exists with default modern memory settings (-norestrictions, -nomemrestrict, -availablevidmem 2047)
         char cmdline_path[PATH_MAX];

@@ -157,6 +157,7 @@ c = c.replace(
     '{@"Episodes", "GTAIV_EPISODES", @"The episodes, when their folders are in the game\'s", true, true}'
 )
 c = c.replace('@"PlayerFullDamage", @"Episodes", @"PhoneCheats"', '@"PlayerFullDamage", @"PhoneCheats"')
+c = c.replace('kAntiAliasingKey : @3', 'kAntiAliasingKey : @4')
 with open(path, 'w') as f:
     f.write(c)
 EOF
